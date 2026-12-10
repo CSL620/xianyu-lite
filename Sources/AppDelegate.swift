@@ -22,7 +22,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 ///
 /// 打开设置页的两种方式：
 ///   ① 首次启动、还没配过地址 → 自动弹出
-///   ② 长按页面右上角 1.5 秒 → 随时打开
+///   ② 长按页面右上角 3 秒 → 随时打开
 final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
 
     private var webView: WKWebView!
@@ -115,7 +115,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         ])
 
         let press = UILongPressGestureRecognizer(target: self, action: #selector(longPressed(_:)))
-        press.minimumPressDuration = 1.5
+        press.minimumPressDuration = 3.0
         longPressArea.addGestureRecognizer(press)
     }
 
