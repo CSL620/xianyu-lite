@@ -30,6 +30,9 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private var errorLabel: UILabel!
     private var longPressArea: UIView!
 
+    /// 首次启动的设置页是否已经弹过（防止 viewDidAppear 多次触发重复弹）
+    private var didShowFirstRunSettings = false
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = UIColor(red: 0.949, green: 0.965, blue: 0.953, alpha: 1)
@@ -37,12 +40,23 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         buildWebView()
         buildOverlays()
         buildLongPressArea()
+    }
 
-        // 首次启动（没配过地址）先弹设置页
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // ★ 必须放在 viewDidAppear：viewDidLoad 里 present 会静默失败 → 白屏
+        guard !didShowFirstRunSettings else { return }
+        didShowFirstRunSettings = true
+
+        // 先加载页面（用当前地址，没配过就是 DEFAULT_BASE）——
+        // 这样即使设置页弹出失败，用户至少能看到页面，不会白屏。
+        load()
+
+        // 没配过地址时，再叠一层设置页让用户填
         if !ServerConfig.isCustomized {
-            showSettings(auto: true)
-        } else {
-            load()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                self?.showSettings(auto: true)
+            }
         }
     }
 
@@ -53,15 +67,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         config.websiteDataStore = .default()
-
-        // 每次加载时注入当前的 API 源（让页面知道从哪拉数据）
-        let js = """
-        window.XY_API_ORIGIN = '\(ServerConfig.base)';
-        window.XY_API_PROJECT = 'xianyu';
-        """
-        config.userContentController.addUserScript(
-            WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true)
-        )
+        // 注入脚本在每次 load() 前动态添加（地址可能被用户改过）
 
         webView = WKWebView(frame: view.bounds, configuration: config)
         webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -73,6 +79,19 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         webView.backgroundColor = .clear
         webView.scrollView.backgroundColor = .clear
         view.addSubview(webView)
+    }
+
+    /// 每次加载前重新注入 API 源（用户可能刚改过服务器地址）
+    private func injectAPISource() {
+        let ucc = webView.configuration.userContentController
+        ucc.removeAllUserScripts()
+        let js = """
+        window.XY_API_ORIGIN = '\(ServerConfig.base)';
+        window.XY_API_PROJECT = 'xianyu';
+        """
+        ucc.addUserScript(
+            WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+        )
     }
 
     private func buildOverlays() {
@@ -156,10 +175,14 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
 
     private func load() {
         guard let url = ServerConfig.pageURL else {
+            spinner.stopAnimating()
             errorLabel.text = "服务器地址无效\n\n长按右上角可以重新设置"
             errorLabel.isHidden = false
             return
         }
+        // ★ 每次加载前重新注入当前地址，确保改过服务器后页面拿到的是新地址
+        injectAPISource()
+
         var req = URLRequest(url: url)
         req.cachePolicy = .reloadIgnoringLocalCacheData
         req.timeoutInterval = 20
